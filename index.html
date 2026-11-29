@@ -614,12 +614,13 @@ html,body{height:100%;overflow:hidden;background:var(--dark);font-family:-apple-
     <div class="sec" id="dd-form">
       <div class="sec-hdr"><div class="sec-ico ic-blue">🚚</div><div><div class="sec-ttl">Configurar para hoy</div></div></div>
       <div class="sec-body">
-        <div class="fld"><label class="lbl">Distribuidora <span class="req">*</span></label><select class="sel" id="dd-dist"><option value="">Seleccionar distribuidora</option></select></div>
+        <div class="fld"><label class="lbl">Distribuidora <span class="req">*</span></label><select class="sel" id="dd-dist" onchange="onDistChange()"><option value="">Seleccionar distribuidora</option></select></div>
         <div class="fld"><label class="lbl">Tipo de mesa <span class="req">*</span></label>
           <select class="sel" id="dd-mesa"><option value="">Seleccionar</option><option>MINORISTA</option><option>MAYORISTA</option><option>MIXTO</option></select>
         </div>
         <div class="fld"><label class="lbl">Nombre del vendedor <span class="req">*</span></label>
-          <input class="inp" id="dd-vend" type="text" placeholder="NOMBRE COMPLETO" style="text-transform:uppercase" oninput="this.value=this.value.toUpperCase()"/>
+          <select class="sel" id="dd-vend-sel" onchange="onVendSel()"><option value="">Primero elige la distribuidora</option></select>
+          <input class="inp" id="dd-vend" type="text" placeholder="NOMBRE COMPLETO" style="text-transform:uppercase;display:none;margin-top:8px" oninput="this.value=this.value.toUpperCase()"/>
         </div>
         <button class="btn btn-blue" type="button" onclick="guardarDD()">✓ Confirmar distribuidora del día</button>
       </div>

@@ -565,6 +565,7 @@ function confirmLogin() {
   if (APP_IS_SUP) { supRedirect(); return; }   // supervisión migrada al dashboard web
   loadHist();
   APP_DD = loadDD();
+  cargarEstructuraFFVV();
 
   var av = ge('h-av');       if (av) av.textContent = APP_USER.slice(0, 2);
   var hu = ge('h-user');     if (hu) hu.textContent = APP_USER;
@@ -765,6 +766,68 @@ function refreshHome() {
 }
 
 // ─── DISTRIBUIDORA DEL DIA ───────────────────────────────
+// ─── ESTRUCTURA FFVV (vendedores por distribuidora, desde Firebase) ───
+var EST_FFVV = null;   // { distribuidoraNormalizada: ["NOMBRE", ...] }
+function _estNorm(s){ return String(s||'').toUpperCase().replace(/\s+/g,' ').trim(); }
+function cargarEstructuraFFVV(){
+  try{ var ch=localStorage.getItem('aspery_estructura_v1'); if(ch) EST_FFVV=JSON.parse(ch); }catch(e){}
+  if(typeof FB_PROJECT==='undefined' || typeof FB_KEY==='undefined') return;
+  if(!navigator.onLine) return;
+  var url='https://firestore.googleapis.com/v1/projects/'+FB_PROJECT+'/databases/(default)/documents/estructura?pageSize=300&key='+FB_KEY;
+  fetch(url).then(function(r){ return r.status===200 ? r.json() : null; }).then(function(j){
+    if(!j || !j.documents) return;
+    var map={};
+    j.documents.forEach(function(doc){
+      try{
+        var f=doc.fields||{};
+        var dn=f.distName ? f.distName.stringValue : '';
+        var vs=f.vendedores ? JSON.parse(f.vendedores.stringValue) : [];
+        if(dn) map[_estNorm(dn)]=vs.map(function(v){ return v.n; }).filter(Boolean);
+      }catch(e){}
+    });
+    if(Object.keys(map).length){
+      EST_FFVV=map;
+      try{ localStorage.setItem('aspery_estructura_v1', JSON.stringify(map)); }catch(e){}
+      var dd=ge('dd-dist'); if(dd && dd.value) onDistChange();
+    }
+  }).catch(function(){});
+}
+// Devuelve la lista de vendedores para una distribuidora (match tolerante por marca/prefijo)
+function _vendDe(dist){
+  if(!EST_FFVV) return null;
+  var D=_estNorm(dist); if(!D) return null;
+  var keys=Object.keys(EST_FFVV), res=[], usados={};
+  function add(arr){ (arr||[]).forEach(function(n){ var k=_estNorm(n); if(n && !usados[k]){ usados[k]=1; res.push(n); } }); }
+  if(EST_FFVV[D]){ add(EST_FFVV[D]); return res; }
+  keys.forEach(function(k){ if(D===k || D.indexOf(k+' ')===0 || k.indexOf(D+' ')===0) add(EST_FFVV[k]); });
+  if(res.length) return res;
+  var t=D.split(' ')[0];
+  keys.forEach(function(k){ if(k.split(' ')[0]===t) add(EST_FFVV[k]); });
+  return res.length ? res : null;
+}
+function onDistChange(){
+  var dist=ge('dd-dist') ? ge('dd-dist').value : '';
+  var sel=ge('dd-vend-sel'), inp=ge('dd-vend');
+  if(!sel) return;
+  var vends = dist ? _vendDe(dist) : null;
+  if(vends && vends.length){
+    var o='<option value="">Seleccionar vendedor ('+vends.length+')</option>';
+    for(var i=0;i<vends.length;i++) o+='<option>'+String(vends[i]).replace(/[<>]/g,'')+'</option>';
+    o+='<option value="__OTRO__">\u270D\uFE0F Otro (escribir a mano)</option>';
+    sel.innerHTML=o; sel.style.display='';
+    if(inp){ inp.style.display='none'; inp.value=''; }
+  } else {
+    sel.style.display='none';
+    if(inp){ inp.style.display=''; inp.value=inp.value||''; }
+  }
+}
+function onVendSel(){
+  var sel=ge('dd-vend-sel'), inp=ge('dd-vend');
+  if(!sel||!inp) return;
+  if(sel.value==='__OTRO__'){ inp.style.display=''; inp.value=''; try{inp.focus();}catch(e){} }
+  else { inp.style.display='none'; }
+}
+
 function initDD() {
   var dists = DIST_MAP[APP_USER] || [];
   var sel = ge('dd-dist');
@@ -785,16 +848,21 @@ function initDD() {
     if (ds) ds.style.display = 'none';
     if (df) df.style.display = 'block';
   }
+  onDistChange();
 }
 
 function guardarDD() {
-  var d = ge('dd-dist'); var m = ge('dd-mesa'); var v = ge('dd-vend');
+  var d = ge('dd-dist'); var m = ge('dd-mesa');
   var dist = d ? d.value : '';
   var mesa = m ? m.value : '';
-  var vend = v ? (v.value || '').trim().toUpperCase() : '';
+  var sel = ge('dd-vend-sel'); var inp = ge('dd-vend');
+  var vend = '';
+  if (sel && sel.style.display !== 'none' && sel.value && sel.value !== '__OTRO__') vend = sel.value;
+  else if (inp) vend = inp.value || '';
+  vend = (vend || '').trim().toUpperCase();
   if (!dist) { alert('Selecciona la distribuidora'); return; }
   if (!mesa) { alert('Selecciona el tipo de mesa'); return; }
-  if (!vend) { alert('Ingresa el nombre del vendedor'); return; }
+  if (!vend) { alert('Selecciona o escribe el nombre del vendedor'); return; }
   APP_DD = {dist: dist, mesa: mesa, vend: vend};
   saveDD();
   gasPost({accion: 'DIST_DIA', usuario: APP_USER, fecha: APP_FECHA, dist: dist, mesa: mesa, vendedor: vend}, null);
@@ -809,7 +877,13 @@ function editarDD() {
   var df = ge('dd-form'); if (df) df.style.display = 'block';
   var dDist = ge('dd-dist'); if (dDist) dDist.value = APP_DD.dist;
   var dMesa = ge('dd-mesa'); if (dMesa) dMesa.value = APP_DD.mesa;
-  var dVend = ge('dd-vend'); if (dVend) dVend.value = APP_DD.vend;
+  onDistChange();
+  var sel = ge('dd-vend-sel'); var inp = ge('dd-vend');
+  var hecho = false;
+  if (sel && sel.style.display !== 'none') {
+    for (var i=0;i<sel.options.length;i++){ if(sel.options[i].value===APP_DD.vend){ sel.value=APP_DD.vend; hecho=true; break; } }
+    if(!hecho){ sel.value='__OTRO__'; onVendSel(); if(inp) inp.value=APP_DD.vend; }
+  } else if (inp) { inp.style.display=''; inp.value=APP_DD.vend; }
 }
 
 function irARelevear() {
