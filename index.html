@@ -808,9 +808,13 @@ html,body{height:100%;overflow:hidden;background:var(--dark);font-family:-apple-
       <div class="sec-hdr"><div class="sec-ico ic-blue">🚚</div><div><div class="sec-ttl">¿Con quién sales hoy?</div><div class="sec-sub">Distribuidora y vendedor</div></div></div>
       <div class="sec-body">
         <span class="lbl">Distribuidora</span>
-        <select class="sel" id="mc-dist"></select>
+        <select class="sel" id="mc-dist" onchange="onMcDistChange()"></select>
+        <div style="height:10px"></div>
+        <span class="lbl">Tipo de mesa</span>
+        <select class="sel" id="mc-mesa"><option value="">Seleccionar</option><option>MINORISTA</option><option>MAYORISTA</option><option>MIXTO</option></select>
         <div style="height:10px"></div>
         <span class="lbl">Vendedor</span>
+        <select class="sel" id="mc-vend-sel" onchange="onMcVendSel()" style="display:none"><option value="">Selecciona…</option></select>
         <input class="inp" id="mc-vend" placeholder="Nombre del vendedor" style="text-transform:uppercase"/>
       </div>
     </div>

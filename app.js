@@ -1366,7 +1366,7 @@ var MC_TIPO='INICIO', MC_MODO='VENDEDOR', MC_STREAM=null, MC_RAW=null, MC_PHOTO=
 var MC_LAT='', MC_LNG='', MC_ACC='', MC_UBIC='';
 var MC_SRV_TS=null, MC_EQ_TS=null, MC_DELTA=0, MC_ALTERADA=false, MC_SRV_OK=false;
 var MC_FECHA='', MC_HORA='', MC_BAT='';
-var MC_DIST='', MC_VEND='';
+var MC_DIST='', MC_VEND='', MC_MESA='';
 
 function mcFecha(iso){ if(!iso) return ''; var p=iso.split('-'); return p[2]+'/'+p[1]+'/'+p[0]; }
 function mcHora(hms){ if(!hms) return ''; var p=hms.split(':'); var h=parseInt(p[0],10)||0; var ap=h>=12?'p. m.':'a. m.'; var hh=h%12; if(hh===0)hh=12; return ('0'+hh).slice(-2)+':'+(p[1]||'00')+' '+ap; }
@@ -1688,6 +1688,29 @@ function mcRoundRect(ctx,x,y,w,h,r){ ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arc
 function repetirMarca(){ G('s-marca-cam'); }
 function usarFotoMarca(){ G('s-marca-datos'); }
 
+function onMcDistChange(){
+  var dist=ge('mc-dist') ? ge('mc-dist').value : '';
+  var sel=ge('mc-vend-sel'), inp=ge('mc-vend');
+  if(!sel) return;
+  var vends = dist ? _vendDe(dist) : null;
+  if(vends && vends.length){
+    var o='<option value="">Seleccionar vendedor ('+vends.length+')</option>';
+    for(var i=0;i<vends.length;i++) o+='<option>'+String(vends[i]).replace(/[<>]/g,'')+'</option>';
+    o+='<option value="__OTRO__">\u270D\uFE0F Otro (escribir a mano)</option>';
+    sel.innerHTML=o; sel.style.display='';
+    if(inp){ inp.style.display='none'; }
+  } else {
+    sel.style.display='none';
+    if(inp){ inp.style.display=''; }
+  }
+}
+function onMcVendSel(){
+  var sel=ge('mc-vend-sel'), inp=ge('mc-vend');
+  if(!sel||!inp) return;
+  if(sel.value==='__OTRO__'){ inp.style.display=''; inp.value=''; try{inp.focus();}catch(e){} }
+  else { inp.style.display='none'; }
+}
+
 function renderMarcaDatos(){
   var soloEspera = (MC_TIPO==='INICIO' && MC_MODO==='SOLA');
   var t=ge('mc-datos-ttl'); if(t) t.textContent=(MC_TIPO==='FIN'?'Datos de fin':(soloEspera?'Inicio (esperando vendedor)':'Datos de inicio'));
@@ -1701,10 +1724,19 @@ function renderMarcaDatos(){
   }
   var vv=ge('mc-vend'); if(vv){ vv.value=''; vv.placeholder = soloEspera ? 'Opcional — aún esperando al vendedor' : 'Nombre del vendedor'; }
   // Precargar distribuidora y vendedor de la última marcación del día (preescrito, editable)
+  var lastVend='';
   try{
     var last=JSON.parse(localStorage.getItem('s2s_mc_last_'+APP_USER)||'null');
-    if(last && last.fecha===MC_FECHA){ if(sel && last.dist) sel.value=last.dist; if(vv && last.vend) vv.value=last.vend; }
+    if(last && last.fecha===MC_FECHA){ if(sel && last.dist) sel.value=last.dist; if(last.mesa && ge('mc-mesa')) ge('mc-mesa').value=last.mesa; if(last.vend) lastVend=last.vend; }
   }catch(e){}
+  onMcDistChange();
+  if(lastVend){
+    var mvs=ge('mc-vend-sel'), mvi=ge('mc-vend'), hecho=false;
+    if(mvs && mvs.style.display!=='none'){
+      for(var k=0;k<mvs.options.length;k++){ if(mvs.options[k].value===lastVend){ mvs.value=lastVend; hecho=true; break; } }
+      if(!hecho){ mvs.value='__OTRO__'; onMcVendSel(); if(mvi) mvi.value=lastVend; }
+    } else if(mvi){ mvi.style.display=''; mvi.value=lastVend; }
+  }
   // Resumen capturado
   setMC('mc-r-hora', mcHora(MC_HORA));
   setMC('mc-r-loc', MC_UBIC || (MC_LAT+', '+MC_LNG) || '—');
@@ -1718,11 +1750,30 @@ function renderMarcaDatos(){
   var im=ge('mc-datos-img'); if(im) im.src=MC_PHOTO||'';
 }
 
+// La marcación de inicio de ruta MANDA: replica distribuidora+mesa+vendedor a
+// "Distribuidora del Día" (es el mismo dato). El fin de ruta no la cambia.
+function _replicarADD(){
+  if(MC_TIPO==='FIN') return;
+  var d=MC_DIST, m=MC_MESA||(APP_DD&&APP_DD.mesa)||'', v=MC_VEND||(APP_DD&&APP_DD.vend)||'';
+  if(!d) return;
+  var cambio = !APP_DD || APP_DD.dist!==d || APP_DD.mesa!==m || APP_DD.vend!==v;
+  APP_DD = {dist:d, mesa:m, vend:v};
+  try{ saveDD(); }catch(e){}
+  if(cambio){ gasPost({accion:'DIST_DIA', usuario:APP_USER, fecha:APP_FECHA, dist:d, mesa:m, vendedor:v}, null); }
+  try{ refreshHome(); }catch(e){}
+}
+
 function compartirMarca(){
-  var sel=ge('mc-dist'), vv=ge('mc-vend');
-  MC_DIST = sel?sel.value:''; MC_VEND = vv?vv.value.trim().toUpperCase():'';
+  var sel=ge('mc-dist'), mvs=ge('mc-vend-sel'), vv=ge('mc-vend'), mm=ge('mc-mesa');
+  MC_DIST = sel?sel.value:'';
+  MC_MESA = mm?mm.value:'';
+  var mv='';
+  if(mvs && mvs.style.display!=='none' && mvs.value && mvs.value!=='__OTRO__') mv=mvs.value;
+  else if(vv) mv=vv.value;
+  MC_VEND = (mv||'').trim().toUpperCase();
   if(!MC_DIST){ alert('Selecciona la distribuidora'); return; }
   var soloEspera = (MC_TIPO==='INICIO' && MC_MODO==='SOLA');
+  if(!MC_MESA && !soloEspera){ alert('Selecciona el tipo de mesa (mayorista/minorista)'); return; }
   if(!MC_VEND && !soloEspera){ alert('Ingresa el nombre del vendedor'); return; }
   if(!MC_PHOTO){ alert('Falta la foto'); return; }
   var tipoTxt = (MC_TIPO==='FIN') ? '🏁 FIN DE DÍA'
@@ -1738,7 +1789,8 @@ function compartirMarca(){
   var _mcId = String(Date.now());
   guardarMarcacion(_mcId);
   // Recordar distribuidora/vendedor + ID de la marca (necesario para poder corregirla)
-  try{ localStorage.setItem('s2s_mc_last_'+APP_USER, JSON.stringify({fecha:MC_FECHA, dist:MC_DIST, vend:MC_VEND, modo:MC_MODO, tipo:MC_TIPO, id:_mcId})); }catch(e){}
+  try{ localStorage.setItem('s2s_mc_last_'+APP_USER, JSON.stringify({fecha:MC_FECHA, dist:MC_DIST, mesa:MC_MESA, vend:MC_VEND, modo:MC_MODO, tipo:MC_TIPO, id:_mcId})); }catch(e){}
+  _replicarADD();
   compartirNativo(txt);
 }
 
