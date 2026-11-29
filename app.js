@@ -762,6 +762,7 @@ function refreshHome() {
   var ddl = ge('abt-dd-lbl');
   if (ddl) ddl.textContent = APP_DD ? ('\u2713 ' + APP_DD.dist.split(' ')[0] + ' \u00b7 ' + APP_DD.mesa) : 'Distribuidora del dia';
 
+  try{ renderAvanceVendedor(); }catch(e){}
   actualizarConexion();
 }
 
@@ -770,7 +771,7 @@ function refreshHome() {
 var EST_FFVV = null;   // { distribuidoraNormalizada: ["NOMBRE", ...] }
 function _estNorm(s){ return String(s||'').toUpperCase().replace(/\s+/g,' ').trim(); }
 function cargarEstructuraFFVV(){
-  try{ var ch=localStorage.getItem('aspery_estructura_v1'); if(ch) EST_FFVV=JSON.parse(ch); }catch(e){}
+  try{ var ch=localStorage.getItem('aspery_estructura_v2'); if(ch) EST_FFVV=JSON.parse(ch); }catch(e){}
   if(typeof FB_PROJECT==='undefined' || typeof FB_KEY==='undefined') return;
   if(!navigator.onLine) return;
   var url='https://firestore.googleapis.com/v1/projects/'+FB_PROJECT+'/databases/(default)/documents/estructura?pageSize=300&key='+FB_KEY;
@@ -782,13 +783,14 @@ function cargarEstructuraFFVV(){
         var f=doc.fields||{};
         var dn=f.distName ? f.distName.stringValue : '';
         var vs=f.vendedores ? JSON.parse(f.vendedores.stringValue) : [];
-        if(dn) map[_estNorm(dn)]=vs.map(function(v){ return v.n; }).filter(Boolean);
+        if(dn) map[_estNorm(dn)]={ vend: (Array.isArray(vs)?vs:[]), fc: (f.fechaCorte?f.fechaCorte.stringValue:''), sa: (f.savedAt?f.savedAt.timestampValue:'') };
       }catch(e){}
     });
     if(Object.keys(map).length){
       EST_FFVV=map;
-      try{ localStorage.setItem('aspery_estructura_v1', JSON.stringify(map)); }catch(e){}
+      try{ localStorage.setItem('aspery_estructura_v2', JSON.stringify(map)); }catch(e){}
       var dd=ge('dd-dist'); if(dd && dd.value) onDistChange();
+      try{ renderAvanceVendedor(); }catch(e){}
     }
   }).catch(function(){});
 }
@@ -797,13 +799,63 @@ function _vendDe(dist){
   if(!EST_FFVV) return null;
   var D=_estNorm(dist); if(!D) return null;
   var keys=Object.keys(EST_FFVV), res=[], usados={};
-  function add(arr){ (arr||[]).forEach(function(n){ var k=_estNorm(n); if(n && !usados[k]){ usados[k]=1; res.push(n); } }); }
+  function add(entry){ var arr=(entry&&entry.vend)||[]; arr.forEach(function(v){ if(!v||!v.n) return; var k=_estNorm(v.n); if(!usados[k]){ usados[k]=1; res.push(v); } }); }
   if(EST_FFVV[D]){ add(EST_FFVV[D]); return res; }
   keys.forEach(function(k){ if(D===k || D.indexOf(k+' ')===0 || k.indexOf(D+' ')===0) add(EST_FFVV[k]); });
   if(res.length) return res;
   var t=D.split(' ')[0];
   keys.forEach(function(k){ if(k.split(' ')[0]===t) add(EST_FFVV[k]); });
   return res.length ? res : null;
+}
+function _infoDe(dist){
+  if(!EST_FFVV) return null;
+  var D=_estNorm(dist); if(!D) return null;
+  var keys=Object.keys(EST_FFVV), i, k, t;
+  if(EST_FFVV[D]) return EST_FFVV[D];
+  for(i=0;i<keys.length;i++){ k=keys[i]; if(D===k||D.indexOf(k+' ')===0||k.indexOf(D+' ')===0) return EST_FFVV[k]; }
+  t=D.split(' ')[0];
+  for(i=0;i<keys.length;i++){ if(keys[i].split(' ')[0]===t) return EST_FFVV[keys[i]]; }
+  return null;
+}
+function _avanceVend(dist, nombre){
+  var vs=_vendDe(dist); if(!vs) return null;
+  var N=_estNorm(nombre);
+  for(var i=0;i<vs.length;i++){ if(_estNorm(vs[i].n)===N) return vs[i]; }
+  return null;
+}
+function _fmtFechaCorte(f){
+  var m=String(f||'').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? (m[3]+'/'+m[2]+'/'+m[1]) : String(f||'');
+}
+function _soles(n){ try{ return (Number(n)||0).toLocaleString('es-PE',{minimumFractionDigits:2,maximumFractionDigits:2}); }catch(e){ return String(Math.round((Number(n)||0)*100)/100); } }
+function renderAvanceVendedor(){
+  var card=ge('av-vend-card'); if(!card) return;
+  if(!APP_DD || !APP_DD.vend || !APP_DD.dist){ card.style.display='none'; return; }
+  var v=_avanceVend(APP_DD.dist, APP_DD.vend);
+  if(!v || (!(v.q>0) && !(v.a>0))){ card.style.display='none'; return; }
+  var info=_infoDe(APP_DD.dist);
+  var pct=(typeof v.p==='number') ? v.p : (v.q>0 ? (v.a/v.q*100) : 0);
+  var grad = pct>=100 ? 'linear-gradient(135deg,#1f8a4c,#14623a)' : (pct>=70 ? 'linear-gradient(135deg,#d9901f,#b4720f)' : 'linear-gradient(135deg,#d0493c,#9e3328)');
+  var fc=info && info.fc ? info.fc : '';
+  card.style.display='';
+  card.innerHTML =
+    '<div style="background:'+grad+';border-radius:16px;padding:15px 16px;margin-bottom:14px;color:#fff;box-shadow:0 6px 16px rgba(2,6,23,.14)">'+
+      '<div style="font-size:11px;opacity:.85;letter-spacing:.4px">AVANCE DEL VENDEDOR</div>'+
+      '<div style="font-size:15px;font-weight:800;margin-top:1px">'+String(APP_DD.vend)+'</div>'+
+      '<div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:12px">'+
+        '<div>'+
+          '<div style="font-size:11px;opacity:.85">Cuota</div>'+
+          '<div style="font-size:15px;font-weight:700">S/ '+_soles(v.q)+'</div>'+
+          '<div style="font-size:11px;opacity:.85;margin-top:7px">Avance (s/IGV)</div>'+
+          '<div style="font-size:15px;font-weight:700">S/ '+_soles(v.a)+'</div>'+
+        '</div>'+
+        '<div style="text-align:right">'+
+          '<div style="font-size:11px;opacity:.85">% avance</div>'+
+          '<div style="font-size:38px;font-weight:900;line-height:.95">'+(Math.round(pct*10)/10)+'%</div>'+
+        '</div>'+
+      '</div>'+
+      (fc ? '<div style="font-size:10.5px;opacity:.82;margin-top:11px;border-top:1px solid rgba(255,255,255,.25);padding-top:7px">Última actualización · avance al '+_fmtFechaCorte(fc)+'</div>' : '')+
+    '</div>';
 }
 function onDistChange(){
   var dist=ge('dd-dist') ? ge('dd-dist').value : '';
@@ -812,7 +864,7 @@ function onDistChange(){
   var vends = dist ? _vendDe(dist) : null;
   if(vends && vends.length){
     var o='<option value="">Seleccionar vendedor ('+vends.length+')</option>';
-    for(var i=0;i<vends.length;i++) o+='<option>'+String(vends[i]).replace(/[<>]/g,'')+'</option>';
+    for(var i=0;i<vends.length;i++) o+='<option>'+String(vends[i].n).replace(/[<>]/g,'')+'</option>';
     o+='<option value="__OTRO__">\u270D\uFE0F Otro (escribir a mano)</option>';
     sel.innerHTML=o; sel.style.display='';
     if(inp){ inp.style.display='none'; inp.value=''; }
@@ -1695,7 +1747,7 @@ function onMcDistChange(){
   var vends = dist ? _vendDe(dist) : null;
   if(vends && vends.length){
     var o='<option value="">Seleccionar vendedor ('+vends.length+')</option>';
-    for(var i=0;i<vends.length;i++) o+='<option>'+String(vends[i]).replace(/[<>]/g,'')+'</option>';
+    for(var i=0;i<vends.length;i++) o+='<option>'+String(vends[i].n).replace(/[<>]/g,'')+'</option>';
     o+='<option value="__OTRO__">\u270D\uFE0F Otro (escribir a mano)</option>';
     sel.innerHTML=o; sel.style.display='';
     if(inp){ inp.style.display='none'; }
