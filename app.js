@@ -1929,16 +1929,21 @@ function compartirNativo(txt){
       var b64=(String(MC_PHOTO||'').split(',')[1]||'');
       if(!b64){ SH.share({ text:txt }).then(function(){ finMarca(); }).catch(function(){ finMarca(); }); return; }
       var compartirConUri=function(uri){
-        // 1º: foto + texto como pie
-        SH.share({ title:'Marcación Aspery', text:txt, url:uri, files:[uri], dialogTitle:'Enviar marcación' })
+        // La FOTO lleva toda la info en la marca de agua. Se comparte el ARCHIVO (files),
+        // SIN 'url', para que WhatsApp no lo trate como enlace y descarte la imagen.
+        SH.share({ text:txt, files:[uri], dialogTitle:'Enviar foto de marcación' })
           .then(function(){ finMarca(); })
           .catch(function(){
-            // 2º: SOLO la foto (ya tiene toda la info en la marca de agua)
-            SH.share({ url:uri, files:[uri], dialogTitle:'Enviar foto de marcación' })
+            // reintento: solo la foto, sin texto (algunos equipos no aceptan texto+imagen juntos)
+            SH.share({ files:[uri], dialogTitle:'Enviar foto de marcación' })
               .then(function(){ finMarca(); })
               .catch(function(){
-                // 3º (último recurso): solo texto
-                SH.share({ text:txt }).then(function(){ finMarca(); }).catch(function(){ finMarca(); });
+                // estilo Capacitor v3: un solo archivo en 'url'
+                SH.share({ url:uri, dialogTitle:'Enviar foto de marcación' })
+                  .then(function(){ finMarca(); })
+                  .catch(function(){
+                    SH.share({ text:txt }).then(function(){ finMarca(); }).catch(function(){ finMarca(); });
+                  });
               });
           });
       };
@@ -2872,9 +2877,12 @@ function buildCierre() {
   var lines = [];
   lines.push('\ud83d\udccb CIERRE DEL DIA \u2014 ' + fmtS(APP_FECHA));
   lines.push('\ud83d\udc64 ' + APP_USER);
-  if (APP_DD) {
-    lines.push('\ud83d\ude9a Distribuidora: ' + APP_DD.dist + ' \u00b7 ' + APP_DD.mesa);
-    lines.push('\ud83d\udc68\u200d\ud83d\udcbc Vendedor: ' + APP_DD.vend);
+  var _dd = APP_DD;
+  if(!_dd || !_dd.vend){ try{ var _lm=JSON.parse(localStorage.getItem('s2s_mc_last_'+APP_USER)||'null'); if(_lm && _lm.fecha===APP_FECHA && _lm.dist) _dd={dist:_lm.dist, mesa:_lm.mesa||'', vend:_lm.vend||''}; }catch(e){} }
+  if (_dd && _dd.dist) {
+    lines.push('\ud83d\ude9a Distribuidora: ' + _dd.dist);
+    if(_dd.mesa) lines.push('\ud83e\ude91 Mesa: ' + _dd.mesa);
+    if(_dd.vend) lines.push('\ud83d\udc68\u200d\ud83d\udcbc Vendedor: ' + _dd.vend);
   }
   lines.push('');
   lines.push('\ud83c\udfea PDVs visitados: ' + m.vis);
