@@ -857,27 +857,123 @@ function renderAvanceVendedor(){
       (fc ? '<div style="font-size:10.5px;opacity:.82;margin-top:11px;border-top:1px solid rgba(255,255,255,.25);padding-top:7px">Última actualización · avance al '+_fmtFechaCorte(fc)+'</div>' : '')+
     '</div>';
 }
-function onDistChange(){
-  var dist=ge('dd-dist') ? ge('dd-dist').value : '';
-  var sel=ge('dd-vend-sel'), inp=ge('dd-vend');
-  if(!sel) return;
-  var vends = dist ? _vendDe(dist) : null;
-  if(vends && vends.length){
-    var o='<option value="">Seleccionar vendedor ('+vends.length+')</option>';
-    for(var i=0;i<vends.length;i++) o+='<option>'+String(vends[i].n).replace(/[<>]/g,'')+'</option>';
-    o+='<option value="__OTRO__">\u270D\uFE0F Otro (escribir a mano)</option>';
-    sel.innerHTML=o; sel.style.display='';
-    if(inp){ inp.style.display='none'; inp.value=''; }
-  } else {
-    sel.style.display='none';
-    if(inp){ inp.style.display=''; inp.value=inp.value||''; }
-  }
+// ── Buscador de vendedor (filtra por nombre o apellidos; permite escribir si no está) ──
+function _vendMatch(vends, q){
+  q=_estNorm(q);
+  if(!q) return vends.slice(0,60);
+  var starts=[], contains=[];
+  vends.forEach(function(v){
+    var n=_estNorm(v.n);
+    if(n.indexOf(q)===0 || n.split(' ').some(function(t){ return t.indexOf(q)===0; })) starts.push(v);
+    else if(n.indexOf(q)>=0) contains.push(v);
+  });
+  return starts.concat(contains).slice(0,60);
 }
-function onVendSel(){
-  var sel=ge('dd-vend-sel'), inp=ge('dd-vend');
-  if(!sel||!inp) return;
-  if(sel.value==='__OTRO__'){ inp.style.display=''; inp.value=''; try{inp.focus();}catch(e){} }
-  else { inp.style.display='none'; }
+function onVendInput(scope){
+  var distId=scope==='dd'?'dd-dist':'mc-dist', inpId=scope==='dd'?'dd-vend':'mc-vend', listId=scope==='dd'?'dd-vend-list':'mc-vend-list';
+  var dist=ge(distId)?ge(distId).value:'', inp=ge(inpId), list=ge(listId);
+  if(!inp||!list) return;
+  var vends = dist ? _vendDe(dist) : null;
+  if(!vends || !vends.length){ list.style.display='none'; return; }
+  var m=_vendMatch(vends, inp.value||'');
+  if(!m.length){ list.style.display='none'; return; }
+  var h='';
+  for(var i=0;i<m.length;i++) h+='<div class="vend-opt" onmousedown="pickVend(\''+scope+'\',this)">'+String(m[i].n).replace(/[<>]/g,'')+'</div>';
+  list.innerHTML=h; list.style.display='';
+}
+function pickVend(scope, el){
+  var inpId=scope==='dd'?'dd-vend':'mc-vend', listId=scope==='dd'?'dd-vend-list':'mc-vend-list';
+  var inp=ge(inpId), list=ge(listId);
+  if(inp) inp.value=el.textContent;
+  if(list) list.style.display='none';
+}
+function hideVendList(scope){
+  var listId=scope==='dd'?'dd-vend-list':'mc-vend-list';
+  setTimeout(function(){ var l=ge(listId); if(l) l.style.display='none'; }, 180);
+}
+function onDistChange(){
+  var l=ge('dd-vend-list'); if(l) l.style.display='none';
+  var inp=ge('dd-vend'); if(inp) inp.value='';
+}
+
+// ═══ MÓDULO: Avance de vendedores (por supervisor, filtrable) ═══
+function _avancesData(){
+  if(!EST_FFVV) return [];
+  var misDist=(typeof DIST_MAP!=='undefined'?(DIST_MAP[APP_USER]||[]):[]).map(_estNorm), out=[];
+  Object.keys(EST_FFVV).forEach(function(k){
+    var match = misDist.some(function(D){ return D===k || D.indexOf(k+' ')===0 || k.indexOf(D+' ')===0 || D.split(' ')[0]===k.split(' ')[0]; });
+    if(!misDist.length) match=true; // si no hay mapa, mostrar todo
+    if(!match) return;
+    var e=EST_FFVV[k];
+    (e.vend||[]).forEach(function(v){
+      if(!v||!v.n) return;
+      out.push({ dist:k, nombre:v.n, cod:v.c||'', cuota:(v.q||0), avance:(v.a||0),
+        pct:(typeof v.p==='number'?v.p:(v.q>0?v.a/v.q*100:0)), sup:(v.s||'(sin supervisor)'), sede:(v.z||'(sin sede)'), fc:(e.fc||'') });
+    });
+  });
+  return out;
+}
+function _llenarFiltro(id, valores, etiqueta){
+  var s=ge(id); if(!s) return;
+  var actual=s.value, h='<option value="">'+etiqueta+'</option>';
+  valores.forEach(function(v){ h+='<option'+(v===actual?' selected':'')+'>'+String(v).replace(/[<>]/g,'')+'</option>'; });
+  s.innerHTML=h;
+}
+function _s0(n){ try{ return (Number(n)||0).toLocaleString('es-PE',{maximumFractionDigits:0}); }catch(e){ return String(Math.round(Number(n)||0)); } }
+function abrirAvances(){
+  G('s-avances');
+  try{ cargarEstructuraFFVV(); }catch(e){}
+  var data=_avancesData();
+  function uniq(arr){ var o={},r=[]; arr.forEach(function(x){ if(x && !o[x]){o[x]=1;r.push(x);} }); r.sort(); return r; }
+  _llenarFiltro('av-f-dist', uniq(data.map(function(x){return x.dist;})), 'Distribuidora: todas');
+  _llenarFiltro('av-f-sede', uniq(data.map(function(x){return x.sede;})), 'Sede: todas');
+  _llenarFiltro('av-f-sup',  uniq(data.map(function(x){return x.sup;})),  'Supervisor: todos');
+  renderAvances();
+}
+function renderAvances(){
+  var cont=ge('av-list'); if(!cont) return;
+  var data=_avancesData();
+  var fd=ge('av-f-dist')?ge('av-f-dist').value:'', fse=ge('av-f-sede')?ge('av-f-sede').value:'', fsu=ge('av-f-sup')?ge('av-f-sup').value:'';
+  var q=_estNorm(ge('av-f-buscar')?ge('av-f-buscar').value:'');
+  var fil=data.filter(function(x){
+    if(fd && x.dist!==fd) return false;
+    if(fse && x.sede!==fse) return false;
+    if(fsu && x.sup!==fsu) return false;
+    if(q && _estNorm(x.nombre).indexOf(q)<0 && String(x.cod).indexOf(q)<0) return false;
+    return true;
+  });
+  var fc=fil.length?fil[0].fc:(data.length?data[0].fc:'');
+  var sub=ge('av-sub'); if(sub) sub.textContent = fc ? ('Avance al '+_fmtFechaCorte(fc)) : 'Por supervisor · tus distribuidoras';
+  var kp=ge('av-kpis');
+  if(kp){
+    var tc=fil.reduce(function(a,x){return a+x.cuota;},0), ta=fil.reduce(function(a,x){return a+x.avance;},0), tp=tc>0?ta/tc*100:0;
+    function kc(l,v,c){ return '<div style="flex:1;background:#f8fafc;border:1px solid #eef2f7;border-radius:12px;padding:9px 6px;text-align:center"><div style="font-size:10px;color:#64748b;text-transform:uppercase;letter-spacing:.3px">'+l+'</div><div style="font-size:16px;font-weight:800;color:'+(c||'#0f172a')+'">'+v+'</div></div>'; }
+    kp.innerHTML = kc('Vendedores', fil.length) + kc('Avance S/', _s0(ta)) + kc('% avance',(Math.round(tp*10)/10)+'%', tp>=100?'#1f8a4c':(tp>=70?'#c97e12':'#c0392b'));
+  }
+  if(!fil.length){ cont.innerHTML='<div class="empty-state">Sin datos aún. Pide a tu supervisor que cargue el avance en el Cruce.</div>'; return; }
+  var grupos={}, orden=[];
+  fil.forEach(function(x){ if(!grupos[x.sup]){ grupos[x.sup]=[]; orden.push(x.sup); } grupos[x.sup].push(x); });
+  orden.sort();
+  var html='';
+  orden.forEach(function(sup){
+    var vs=grupos[sup]; vs.sort(function(a,b){ return a.pct-b.pct; });
+    var gc=vs.reduce(function(a,x){return a+x.cuota;},0), ga=vs.reduce(function(a,x){return a+x.avance;},0), gp=gc>0?ga/gc*100:0;
+    html+='<div style="margin-bottom:14px">';
+    html+='<div style="display:flex;justify-content:space-between;align-items:center;background:#0f172a;color:#fff;border-radius:10px 10px 0 0;padding:9px 12px">'+
+          '<div style="font-size:13px;font-weight:700">'+String(sup)+' <span style="opacity:.6;font-weight:500">('+vs.length+')</span></div>'+
+          '<div style="font-size:13px;font-weight:800;color:'+(gp>=100?'#4ade80':(gp>=70?'#fbbf24':'#f87171'))+'">'+(Math.round(gp*10)/10)+'%</div></div>';
+    html+='<div style="border:1px solid #eef2f7;border-top:0;border-radius:0 0 10px 10px;overflow:hidden">';
+    vs.forEach(function(x){
+      var col=x.pct>=100?'#1f8a4c':(x.pct>=70?'#c97e12':'#c0392b'), w=Math.max(2,Math.min(100,x.pct));
+      html+='<div style="padding:9px 12px;border-bottom:1px solid #f1f5f9">'+
+        '<div style="display:flex;justify-content:space-between;gap:8px"><div style="font-size:12.5px;font-weight:600;color:#0f172a">'+String(x.nombre)+'</div><div style="font-size:13px;font-weight:800;color:'+col+'">'+(Math.round(x.pct*10)/10)+'%</div></div>'+
+        '<div style="font-size:10.5px;color:#94a3b8;margin:2px 0 5px">'+String(x.sede)+' · Cuota S/ '+_s0(x.cuota)+' · Avance S/ '+_s0(x.avance)+'</div>'+
+        '<div style="height:5px;background:#eef2f7;border-radius:3px;overflow:hidden"><div style="height:100%;width:'+w+'%;background:'+col+'"></div></div>'+
+        '</div>';
+    });
+    html+='</div></div>';
+  });
+  cont.innerHTML=html;
 }
 
 function initDD() {
@@ -907,11 +1003,8 @@ function guardarDD() {
   var d = ge('dd-dist'); var m = ge('dd-mesa');
   var dist = d ? d.value : '';
   var mesa = m ? m.value : '';
-  var sel = ge('dd-vend-sel'); var inp = ge('dd-vend');
-  var vend = '';
-  if (sel && sel.style.display !== 'none' && sel.value && sel.value !== '__OTRO__') vend = sel.value;
-  else if (inp) vend = inp.value || '';
-  vend = (vend || '').trim().toUpperCase();
+  var inp = ge('dd-vend');
+  var vend = inp ? (inp.value||'').trim().toUpperCase() : '';
   if (!dist) { alert('Selecciona la distribuidora'); return; }
   if (!mesa) { alert('Selecciona el tipo de mesa'); return; }
   if (!vend) { alert('Selecciona o escribe el nombre del vendedor'); return; }
@@ -930,12 +1023,7 @@ function editarDD() {
   var dDist = ge('dd-dist'); if (dDist) dDist.value = APP_DD.dist;
   var dMesa = ge('dd-mesa'); if (dMesa) dMesa.value = APP_DD.mesa;
   onDistChange();
-  var sel = ge('dd-vend-sel'); var inp = ge('dd-vend');
-  var hecho = false;
-  if (sel && sel.style.display !== 'none') {
-    for (var i=0;i<sel.options.length;i++){ if(sel.options[i].value===APP_DD.vend){ sel.value=APP_DD.vend; hecho=true; break; } }
-    if(!hecho){ sel.value='__OTRO__'; onVendSel(); if(inp) inp.value=APP_DD.vend; }
-  } else if (inp) { inp.style.display=''; inp.value=APP_DD.vend; }
+  var inp = ge('dd-vend'); if (inp) inp.value = APP_DD.vend || '';
 }
 
 function irARelevear() {
@@ -1741,26 +1829,8 @@ function repetirMarca(){ G('s-marca-cam'); }
 function usarFotoMarca(){ G('s-marca-datos'); }
 
 function onMcDistChange(){
-  var dist=ge('mc-dist') ? ge('mc-dist').value : '';
-  var sel=ge('mc-vend-sel'), inp=ge('mc-vend');
-  if(!sel) return;
-  var vends = dist ? _vendDe(dist) : null;
-  if(vends && vends.length){
-    var o='<option value="">Seleccionar vendedor ('+vends.length+')</option>';
-    for(var i=0;i<vends.length;i++) o+='<option>'+String(vends[i].n).replace(/[<>]/g,'')+'</option>';
-    o+='<option value="__OTRO__">\u270D\uFE0F Otro (escribir a mano)</option>';
-    sel.innerHTML=o; sel.style.display='';
-    if(inp){ inp.style.display='none'; }
-  } else {
-    sel.style.display='none';
-    if(inp){ inp.style.display=''; }
-  }
-}
-function onMcVendSel(){
-  var sel=ge('mc-vend-sel'), inp=ge('mc-vend');
-  if(!sel||!inp) return;
-  if(sel.value==='__OTRO__'){ inp.style.display=''; inp.value=''; try{inp.focus();}catch(e){} }
-  else { inp.style.display='none'; }
+  var l=ge('mc-vend-list'); if(l) l.style.display='none';
+  var inp=ge('mc-vend'); if(inp) inp.value='';
 }
 
 function renderMarcaDatos(){
@@ -1782,13 +1852,7 @@ function renderMarcaDatos(){
     if(last && last.fecha===MC_FECHA){ if(sel && last.dist) sel.value=last.dist; if(last.mesa && ge('mc-mesa')) ge('mc-mesa').value=last.mesa; if(last.vend) lastVend=last.vend; }
   }catch(e){}
   onMcDistChange();
-  if(lastVend){
-    var mvs=ge('mc-vend-sel'), mvi=ge('mc-vend'), hecho=false;
-    if(mvs && mvs.style.display!=='none'){
-      for(var k=0;k<mvs.options.length;k++){ if(mvs.options[k].value===lastVend){ mvs.value=lastVend; hecho=true; break; } }
-      if(!hecho){ mvs.value='__OTRO__'; onMcVendSel(); if(mvi) mvi.value=lastVend; }
-    } else if(mvi){ mvi.style.display=''; mvi.value=lastVend; }
-  }
+  var mvi=ge('mc-vend'); if(mvi) mvi.value=lastVend||'';
   // Resumen capturado
   setMC('mc-r-hora', mcHora(MC_HORA));
   setMC('mc-r-loc', MC_UBIC || (MC_LAT+', '+MC_LNG) || '—');
@@ -1816,13 +1880,10 @@ function _replicarADD(){
 }
 
 function compartirMarca(){
-  var sel=ge('mc-dist'), mvs=ge('mc-vend-sel'), vv=ge('mc-vend'), mm=ge('mc-mesa');
+  var sel=ge('mc-dist'), vv=ge('mc-vend'), mm=ge('mc-mesa');
   MC_DIST = sel?sel.value:'';
   MC_MESA = mm?mm.value:'';
-  var mv='';
-  if(mvs && mvs.style.display!=='none' && mvs.value && mvs.value!=='__OTRO__') mv=mvs.value;
-  else if(vv) mv=vv.value;
-  MC_VEND = (mv||'').trim().toUpperCase();
+  MC_VEND = vv?(vv.value||'').trim().toUpperCase():'';
   if(!MC_DIST){ alert('Selecciona la distribuidora'); return; }
   var soloEspera = (MC_TIPO==='INICIO' && MC_MODO==='SOLA');
   if(!MC_MESA && !soloEspera){ alert('Selecciona el tipo de mesa (mayorista/minorista)'); return; }

@@ -349,6 +349,11 @@ html,body{height:100%;overflow:hidden;background:var(--dark);font-family:-apple-
 
 .login-arrow{stroke-dasharray:260;stroke-dashoffset:260;animation:loginDraw 3s ease-in-out infinite}
 @keyframes loginDraw{0%{stroke-dashoffset:260}40%{stroke-dashoffset:0}70%{stroke-dashoffset:0}100%{stroke-dashoffset:-260}}
+
+.vend-sugg{position:absolute;left:0;right:0;top:100%;z-index:60;background:#fff;border:1px solid #e2e8f0;border-radius:10px;box-shadow:0 8px 24px rgba(2,6,23,.16);max-height:240px;overflow-y:auto;margin-top:4px}
+.vend-opt{padding:11px 12px;font-size:14px;border-bottom:1px solid #f1f5f9;cursor:pointer;text-transform:uppercase}
+.vend-opt:last-child{border-bottom:0}
+.vend-opt:active,.vend-opt:hover{background:#eff6ff}
 </style>
 </head>
 <body>
@@ -564,6 +569,9 @@ html,body{height:100%;overflow:hidden;background:var(--dark);font-family:-apple-
       <button class="abt" type="button" onclick="G('s-distdia')">
         <div class="abt-ico ai-slate">🚚</div><span class="abt-lbl" id="abt-dd-lbl">Distribuidora del día</span>
       </button>
+      <button class="abt" type="button" onclick="abrirAvances()">
+        <div class="abt-ico ai-slate">📊</div><span class="abt-lbl">Avance de vendedores</span>
+      </button>
       <button class="abt" type="button" onclick="G('s-stock')">
         <div class="abt-ico ai-amber">⚠️</div><span class="abt-lbl">Alertas Stock Distribuidora</span>
       </button>
@@ -587,6 +595,24 @@ html,body{height:100%;overflow:hidden;background:var(--dark);font-family:-apple-
     <button class="ni" type="button" onclick="irARelevear()"><div class="ni-ico">＋</div><div class="ni-lbl">Relevar</div></button>
     <button class="ni" type="button" onclick="G('s-historial')"><div class="ni-ico">🗂</div><div class="ni-lbl">Historial</div></button>
     <button class="ni" type="button" onclick="G('s-manual-prom')"><div class="ni-ico">📖</div><div class="ni-lbl">Manual</div></button>
+  </div>
+</div>
+
+<!-- ══════ AVANCE DE VENDEDORES ══════ -->
+<div id="s-avances" class="scr">
+  <div class="pg-hdr">
+    <button class="pg-back" type="button" onclick="G('s-home')">‹</button>
+    <div><div class="pg-title">Avance de vendedores</div><div class="pg-sub" id="av-sub">Por supervisor · tus distribuidoras</div></div>
+  </div>
+  <div class="body">
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:9px">
+      <select class="sel" id="av-f-dist" onchange="renderAvances()" style="flex:1;min-width:104px;font-size:12px"><option value="">Distribuidora: todas</option></select>
+      <select class="sel" id="av-f-sede" onchange="renderAvances()" style="flex:1;min-width:104px;font-size:12px"><option value="">Sede: todas</option></select>
+      <select class="sel" id="av-f-sup" onchange="renderAvances()" style="flex:1;min-width:104px;font-size:12px"><option value="">Supervisor: todos</option></select>
+    </div>
+    <input class="inp" id="av-f-buscar" placeholder="Buscar vendedor…" oninput="renderAvances()" autocomplete="off" style="margin-bottom:10px"/>
+    <div id="av-kpis" style="display:flex;gap:7px;margin-bottom:12px"></div>
+    <div id="av-list"></div>
   </div>
 </div>
 
@@ -620,8 +646,10 @@ html,body{height:100%;overflow:hidden;background:var(--dark);font-family:-apple-
           <select class="sel" id="dd-mesa"><option value="">Seleccionar</option><option>MINORISTA</option><option>MAYORISTA</option><option>MIXTO</option></select>
         </div>
         <div class="fld"><label class="lbl">Nombre del vendedor <span class="req">*</span></label>
-          <select class="sel" id="dd-vend-sel" onchange="onVendSel()"><option value="">Primero elige la distribuidora</option></select>
-          <input class="inp" id="dd-vend" type="text" placeholder="NOMBRE COMPLETO" style="text-transform:uppercase;display:none;margin-top:8px" oninput="this.value=this.value.toUpperCase()"/>
+          <div style="position:relative">
+            <input class="inp" id="dd-vend" type="text" placeholder="Buscar o escribir vendedor" style="text-transform:uppercase" autocomplete="off" oninput="this.value=this.value.toUpperCase();onVendInput('dd')" onfocus="onVendInput('dd')" onblur="hideVendList('dd')"/>
+            <div id="dd-vend-list" class="vend-sugg" style="display:none"></div>
+          </div>
         </div>
         <button class="btn btn-blue" type="button" onclick="guardarDD()">✓ Confirmar distribuidora del día</button>
       </div>
@@ -815,8 +843,10 @@ html,body{height:100%;overflow:hidden;background:var(--dark);font-family:-apple-
         <select class="sel" id="mc-mesa"><option value="">Seleccionar</option><option>MINORISTA</option><option>MAYORISTA</option><option>MIXTO</option></select>
         <div style="height:10px"></div>
         <span class="lbl">Vendedor</span>
-        <select class="sel" id="mc-vend-sel" onchange="onMcVendSel()" style="display:none"><option value="">Selecciona…</option></select>
-        <input class="inp" id="mc-vend" placeholder="Nombre del vendedor" style="text-transform:uppercase"/>
+        <div style="position:relative">
+          <input class="inp" id="mc-vend" placeholder="Buscar o escribir vendedor" style="text-transform:uppercase" autocomplete="off" oninput="this.value=this.value.toUpperCase();onVendInput('mc')" onfocus="onVendInput('mc')" onblur="hideVendList('mc')"/>
+          <div id="mc-vend-list" class="vend-sugg" style="display:none"></div>
+        </div>
       </div>
     </div>
     <div class="sec">
